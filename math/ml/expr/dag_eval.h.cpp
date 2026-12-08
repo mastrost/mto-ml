@@ -9,7 +9,7 @@
 #include "no_stl/utility.h"
 namespace mto::math::ml::expr::dag_eval {
 namespace dag_eval = mto::math::ml::expr::dag_eval;
-using mto::math::ml::expr::values::fmat_t;
+namespace values = mto::math::ml::expr::values;
 using mto::no_stl::span::span::span_t;
 namespace math = mto::no_stl::math::functions;
 using mto::no_stl::byte::byte::byte_t;
@@ -20,6 +20,9 @@ using mto::no_stl::utility::is_same_v;
 namespace mto::math::ml::expr::dag_eval {
 
 constexpr float fnan = __builtin_nanf("");
+
+using values::ivec_t;
+using values::fmat_t;
 
 using namespace dag;
 
@@ -59,6 +62,10 @@ struct dag_values_t {
     return get_type(id).shape.size() == 0;
   }
 
+  bool is_vec(node_id_t id) const {
+    return get_type(id).shape.size() == 1;
+  }
+
   bool is_mat(node_id_t id) const {
     return get_type(id).shape.size() == 2;
   }
@@ -73,8 +80,29 @@ struct dag_values_t {
     return (float *)(val.values + size_t(offset));
   }
 
+  int32_t *get_iptr(value_t val) const {
+    let offset = get_offset(val.id);
+    return (int32_t *)(val.values + size_t(offset));
+  }
+
   float &get(value_t val) const {
     return *get_fptr(val);
+  }
+
+  fvec_t get_fvec(value_t val) const {
+    let t = get_type(val.id);
+    REQUIRES(t.dtype == dtype_t::f32);
+    REQUIRES(t.shape.size() == 1);
+    float *p = get_fptr(val);
+    return {p, t.shape[0], t.stride[0]};
+  }
+
+  ivec_t get_ivec(value_t val) const {
+    let t = get_type(val.id);
+    REQUIRES(t.dtype == dtype_t::i32);
+    REQUIRES(t.shape.size() == 1);
+    int32_t *p = get_iptr(val);
+    return {p, t.shape[0], t.stride[0]};
   }
 
   fmat_t get_fmat(value_t val) const {
@@ -82,6 +110,14 @@ struct dag_values_t {
     REQUIRES(t.dtype == dtype_t::f32);
     REQUIRES(t.shape.size() == 2);
     float *p = get_fptr(val);
+    return {p, {t.shape[0], t.shape[1]}, {t.stride[0], t.stride[1]}};
+  }
+
+  imat_t get_imat(value_t val) const {
+    let t = get_type(val.id);
+    REQUIRES(t.dtype == dtype_t::i32);
+    REQUIRES(t.shape.size() == 2);
+    int32_t *p = get_iptr(val);
     return {p, {t.shape[0], t.shape[1]}, {t.stride[0], t.stride[1]}};
   }
 
@@ -216,26 +252,26 @@ struct eval_t {
     // variables are set by the user before evaluation
   }
 
-  void _set_result(node_id_t dst_id, plus_t const &op) const {
+  void set_result(node_id_t dst_id, plus_t const &op) const {
     return _set_bin_op_result<addf>(dst_id, op.lhs, op.rhs);
   }
 
-  void _set_result(node_id_t dst_id, neg_t const &op) const {
+  void set_result(node_id_t dst_id, neg_t const &op) const {
     return _set_result<negf>(dst_id, op.sub);
   }
 
-  void _set_result(node_id_t dst_id, times_t const &op) const {
+  void set_result(node_id_t dst_id, times_t const &op) const {
     return _set_bin_op_result<mulf>(dst_id, op.lhs, op.rhs);
   }
 
-  void _set_result(node_id_t dst_id, inv_t const &op) const {
+  void set_result(node_id_t dst_id, inv_t const &op) const {
     return _set_result<invf>(dst_id, op.sub);
   }
 
-  void _set_result(node_id_t dst_id, view_t const &op) const {
+  void set_result(node_id_t dst_id, view_t const &op) const {
   }
 
-  void _set_result(node_id_t dst_id, matmul_t const &op) const {
+  void set_result(node_id_t dst_id, matmul_t const &op) const {
     if (vals.is_mat(dst_id)) {
       vals.set_matmul(val(dst_id), val(op.lhs), val(op.rhs));
     } else {
@@ -253,7 +289,7 @@ struct eval_t {
     }
   }
 
-  void _set_result(node_id_t dst_id, special_func_t const &op) const {
+  void set_result(node_id_t dst_id, special_func_t const &op) const {
     switch (op.func) {
     case relu:
       return _set_result<reluf>(dst_id, op.arg);
@@ -263,6 +299,34 @@ struct eval_t {
       return _set_result<expf>(dst_id, op.arg);
     }
     __builtin_unreachable();
+  }
+
+  void _set_result(node_id_t dst_id, op_t const &op) const {
+    op.visit([this, dst_id](let &op) {
+      this->set_result(dst_id, op);
+    });
+  }
+
+  void set_result(node_id_t dst_id, gather_t const &op) const {
+    if (!vals.is_mat(op.mat) && !vals.is_vec(op.idx)) {
+      EXIT_NOT_IMPL();
+    } else {
+      values::gather(vals.get_fmat(val(dst_id)),
+                     vals.get_fmat(val(op.mat)),
+                     vals.get_ivec(val(op.idx)));
+    }
+  }
+
+  void set_result(node_id_t dst_id, scatter_t const &op) const {
+    values::scatter(vals.get_fmat(val(dst_id)),
+                    vals.get_fmat(val(op.mat)),
+                    vals.get_ivec(val(op.idx)));
+  }
+
+  void _set_result(node_id_t dst_id, idx_op_t const &op) const {
+    op.visit([this, dst_id](let &op) {
+      this->set_result(dst_id, op);
+    });
   }
 
   void set_result(node_id_t dst_id, any_op_t const &op) const {
@@ -364,6 +428,30 @@ struct fw_grad_eval_t {
     __builtin_unreachable();
   }
 
+  void _set_result(node_id_t dst_id, op_t const &op) {
+    op.visit([this, dst_id](let &op) {
+      this->_set_result(dst_id, op);
+    });
+  }
+
+  void set_result(node_id_t dst_id, gather_t const &op) {
+    values::gather(vals.get_fmat(fw_grad(dst_id)),
+                   vals.get_fmat(fw_grad(op.mat)),
+                   vals.get_ivec(val(op.idx)));
+  }
+
+  void set_result(node_id_t dst_id, scatter_t const &op) {
+    values::scatter(vals.get_fmat(fw_grad(dst_id)),
+                    vals.get_fmat(fw_grad(op.mat)),
+                    vals.get_ivec(val(op.idx)));
+  }
+
+  void _set_result(node_id_t dst_id, idx_op_t const &op) {
+    op.visit([this, dst_id](let &op) {
+      this->set_result(dst_id, op);
+    });
+  }
+
   void set_result(node_id_t dst_id, any_op_t const &op) {
     op.visit([this, dst_id](let &op) {
       this->_set_result(dst_id, op);
@@ -458,6 +546,30 @@ struct bw_grad_eval_t {
     __builtin_unreachable();
   }
 
+  void _set_contribs(node_id_t grad_id, op_t const &op) {
+    return op.visit([this, grad_id](let &op) {
+      return this->_set_contribs(grad_id, op);
+    });
+  }
+
+  void set_contribs(node_id_t grad_id, gather_t const &op) {
+    values::scatter_add(vals.get_fmat(bw_grad(op.mat)),
+                        vals.get_fmat(bw_grad(grad_id)),
+                        vals.get_ivec(val(op.idx)));
+  }
+
+  void set_contribs(node_id_t grad_id, scatter_t const &op) {
+    values::gather_add(vals.get_fmat(bw_grad(op.mat)),
+                       vals.get_fmat(bw_grad(grad_id)),
+                       vals.get_ivec(val(op.idx)));
+  }
+
+  void _set_contribs(node_id_t grad_id, idx_op_t const &op) {
+    return op.visit([this, grad_id](let &op) {
+      return this->set_contribs(grad_id, op);
+    });
+  }
+
   void set_contribs(node_id_t grad_id, any_op_t const &op) {
     return op.visit([this, grad_id](let &op) {
       return this->_set_contribs(grad_id, op);
@@ -546,20 +658,23 @@ create_dag_evaluator(dag_t const *p_dag) {
     }
 
     float *as_float(node_id_t id) {
-      REQUIRES(p_dag->nodes[id].t.dtype == dtype_t::f32);
-      return (float *)(data.data() + size_t(p_dag->nodes[id].offset));
+      return dag_values_t{p_dag}.get_fptr({data.data(), id});
+    }
+
+    fvec_t as_fvec(node_id_t id) {
+      return dag_values_t{p_dag}.get_fvec({data.data(), id});
+    }
+
+    ivec_t as_ivec(node_id_t id) {
+      return dag_values_t{p_dag}.get_ivec({data.data(), id});
     }
 
     fmat_t as_fmat(node_id_t id) {
-      let &node = p_dag->nodes[id];
-      REQUIRES(node.t.dtype == dtype_t::f32);
-      REQUIRES(node.t.shape.size() == 2);
-      auto *p = (float *)(data.data() + size_t(node.offset));
-      return fmat_t{
-          p,
-          {node.t.shape[0], node.t.shape[1]},
-          {node.t.stride[0], node.t.stride[1]},
-      };
+      return dag_values_t{p_dag}.get_fmat({data.data(), id});
+    }
+
+    imat_t as_imat(node_id_t id) {
+      return dag_values_t{p_dag}.get_imat({data.data(), id});
     }
 
     dag_t const *p_dag;

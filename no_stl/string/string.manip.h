@@ -7,6 +7,7 @@
 #include "no_stl/map/map.h"
 #include "no_stl/byte/byte.h"
 #include "no_stl/span/span.h"
+#include "no_stl/optional/optional_integer.h"
 namespace mto::no_stl::string::string {
 namespace string = mto::no_stl::string::string;
 using mto::no_stl::vector::vector::vector_t;
@@ -14,6 +15,7 @@ using mto::no_stl::optional::optional::optional_t;
 using mto::no_stl::map::map::map_t;
 using mto::no_stl::byte::byte::byte_t;
 using mto::no_stl::span::span::span_t;
+using mto::no_stl::optional::optional_integer::opt_uint_t;
 }
 #include "cpp_tools/defines.h"
 namespace mto::no_stl::string::string {
@@ -54,6 +56,11 @@ optional_t<double> read(string_t const &);
 
 vector_t<string_t> split(string_t const &str, char sep);
 
+/**
+ * find family
+ */
+bool starts_with(string_t const &src, string_t const &pattern);
+opt_uint_t<size_t> find_first_pos(string_t const &str, string_t const &pattern);
 [[maybe_unused]] static constexpr int32_t NOT_FOUND = -1;
 int32_t find(string_t const &str, char c);
 

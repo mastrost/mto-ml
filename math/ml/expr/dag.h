@@ -16,6 +16,7 @@ STRONG_TYPED_INT(int32_t, node_id_t);
 STRONG_TYPED_INT(int32_t, offset_t);
 
 enum class dtype_t { f32,
+                     i32
 };
 
 typedef vector_t<int32_t> shape_t;
@@ -38,6 +39,7 @@ offset_t end(type_t t);
 int64_t num_elements(shape_t const &s);
 
 extern type_t ftype;
+extern type_t itype;
 
 typedef vector_t<byte_t, offset_t> data_t;
 
@@ -101,9 +103,28 @@ struct special_func_t {
   node_id_t arg;
 };
 
+typedef stack_variant_t<plus_t, neg_t, times_t, inv_t, view_t, matmul_t,
+                        special_func_t>
+    op_t;
+
+// selection over first dimension
+struct gather_t {
+  node_id_t mat;
+  node_id_t idx;
+};
+
+// inverse of gather_t
+struct scatter_t {
+  node_id_t mat;
+  node_id_t idx;
+};
+
+typedef stack_variant_t<gather_t, scatter_t> idx_op_t;
+
 typedef stack_variant_t<const_t, var_t,
-                        plus_t, neg_t, times_t, inv_t, view_t, matmul_t,
-                        cases_t, special_func_t>
+                        op_t,
+                        idx_op_t,
+                        cases_t>
     any_op_t;
 
 struct node_t {
@@ -118,6 +139,7 @@ struct dag_t;
  * expression dag
  */
 struct dag_t {
+  // `type_t t` is the expected type of the operation result
   node_id_t _const(float c, type_t t);
   node_id_t _const(vector_t<vector_t<float>> const &mat, type_t t);
   node_id_t var(type_t t);
@@ -129,6 +151,8 @@ struct dag_t {
   node_id_t matmul(matmul_t op, type_t t);
   node_id_t cases(cases_t const &op, type_t);
   node_id_t special(special_func_t op, type_t t);
+  node_id_t gather(gather_t, type_t t);
+  node_id_t scatter(scatter_t, type_t t);
 
   node_id_t push(any_op_t const &op, type_t t);
   offset_t insert_var(type_t);

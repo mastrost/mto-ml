@@ -8,6 +8,7 @@ namespace dag = mto::math::ml::expr::dag;
 namespace mto::math::ml::expr::dag {
 
 type_t ftype = type_t{dtype_t::f32, {}};
+type_t itype = type_t{dtype_t::i32, {}};
 
 type_t::type_t(dtype_t d, shape_t s, stride_t st) : dtype(d), shape(s), stride(st) {
 }
@@ -40,6 +41,8 @@ int64_t num_elements(shape_t const &s) {
 offset_t size(dtype_t t) {
   switch (t) {
   case dtype_t::f32:
+    return offset_t(4);
+  case dtype_t::i32:
     return offset_t(4);
   }
   __builtin_unreachable();
@@ -82,31 +85,31 @@ node_id_t dag_t::var(type_t t) {
 }
 
 node_id_t dag_t::plus(plus_t op, type_t t) {
-  return push(op, t);
+  return push(op_t{op}, t);
 }
 
 node_id_t dag_t::neg(neg_t op, type_t t) {
-  return push(op, t);
+  return push(op_t{op}, t);
 }
 
 node_id_t dag_t::times(times_t op, type_t t) {
-  return push(op, t);
+  return push(op_t{op}, t);
 }
 
 node_id_t dag_t::inv(inv_t op, type_t t) {
-  return push(op, t);
+  return push(op_t{op}, t);
 }
 
 node_id_t dag_t::view(view_t op, type_t t) {
   let id = nodes.size();
   // make the offset point to the underlying data
   let offset = nodes[op.arg].offset;
-  nodes.push_back({op, t, offset});
+  nodes.push_back({op_t{op}, t, offset});
   return id;
 }
 
 node_id_t dag_t::matmul(matmul_t op, type_t t) {
-  return push(op, t);
+  return push(op_t{op}, t);
 }
 
 node_id_t dag_t::cases(cases_t const &op, type_t t) {
@@ -114,7 +117,15 @@ node_id_t dag_t::cases(cases_t const &op, type_t t) {
 }
 
 node_id_t dag_t::special(special_func_t op, type_t t) {
-  return push(op, t);
+  return push(op_t{op}, t);
+}
+
+node_id_t dag_t::gather(gather_t op, type_t t) {
+  return push(idx_op_t{op}, t);
+}
+
+node_id_t dag_t::scatter(scatter_t op, type_t t) {
+  return push(idx_op_t{op}, t);
 }
 
 node_id_t dag_t::push(any_op_t const &op, type_t t) {

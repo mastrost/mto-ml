@@ -176,6 +176,38 @@ void test_mat_expressions() {
   }
 }
 
+void test_idx_ops() {
+  auto dag = dag_t{};
+  auto ops = ops_t{&dag};
+
+  let I = ops.idx_vec(4);
+  let A = ops.mat(2, 3);
+  let B = A[I]; // gather
+  let D = B.scatter(I, 2); // scatter back into (2, 3)
+  CHECK(B.shape[0] == 4 && B.shape[1] == 3);
+
+  let p_dag_eval = dag_eval::create_dag_evaluator(&dag);
+  auto p_values = p_dag_eval->allocate();
+  set(p_values->as_fmat(A.id), {{1, 2, 3}, {4, 5, 6}});
+  set(p_values->as_ivec(I.id), {1, 1, 1, 0});
+
+  let res = p_dag_eval->eval(*p_values);
+  CHECK(res);
+  let b = to_vecvec(p_values->as_fmat(B.id));
+  CHECK((b == values::vecvec_t{
+                  {4, 5, 6},
+                  {4, 5, 6},
+                  {4, 5, 6},
+                  {1, 2, 3},
+              }));
+  // scatter(gather(A, I), I) == A
+  let d = to_vecvec(p_values->as_fmat(D.id));
+  CHECK((d == values::vecvec_t{
+                  {1, 2, 3},
+                  {4, 5, 6},
+              }));
+}
+
 // Simple least square optimisation for fun.
 // Shows a pure matrix based ML optimisation.
 void test_least_square_optimisation() {
@@ -258,6 +290,7 @@ UNITTEST() {
   test_expressions();
   test_cases();
   test_mat_expressions();
+  test_idx_ops();
   test_least_square_optimisation();
 }
 

@@ -22,22 +22,14 @@ using dag::dag_t;
 using dag::type_t;
 using dag::dtype_t;
 using dag::ftype;
+using dag::itype;
 using dag::data_t;
 using dag::byte_t;
 
 struct ops_t;
 
 /**
- * Todo:
- *  - [dag]
- *    - switch to tensor only
- *      - interface
- *      - data
- *      - operations
- *  - [expr]
- *    - add 'array' handle type
- *    - add 'tensor' handle type
- *    - add 'tensor<>' handle type
+ * Strongly typed handles to easily and safely create 'DAG' expressions.
  */
 
 /**
@@ -45,8 +37,6 @@ struct ops_t;
  * type = {dtype_t::f32, {}}
  */
 struct real_t {
-  real_t(dag_t *_p_dag, node_id_t _id);
-
   void operator=(real_t const &o);
 
   real_t operator*(real_t b) const;
@@ -86,6 +76,21 @@ real_t mse(cspan_t<vector_t<real_t>> samples,
            cspan_t<vector_t<real_t>> predictions);
 
 /**
+ * strongly typed handle for scalar index types
+ * type = {dtype_t::i32, {}}
+ */
+struct idx_t {
+  dag_t *const p_dag;
+  node_id_t id;
+};
+
+struct idx_vec_t {
+  dag_t *const p_dag;
+  node_id_t id;
+  int32_t n;
+};
+
+/**
  * strongly typed handle for vector types
  * type = {dtype_t::f32, {n}}
  */
@@ -121,9 +126,11 @@ struct mat_t {
   mat_t t() const;
   mat_t broadcast(shape_t bc_shape) const;
   // index selection "gather/scatter"
-  // selection over first dimension (copy semantics):
-  // vec_t operator[](idx_t) const;
-  // mat_t operator[](idx_vec_t) const;
+  // selection over first dimension (with copy semantics):
+  vec_t operator[](idx_t idx) const;
+  mat_t operator[](idx_vec_t) const;
+  // reverse operation of gather (operator[])
+  mat_t scatter(idx_vec_t idx, int32_t dst_num_rows) const;
   // tensor_t operator[](idx_tensor_t) const;
 
   ops_t ops() const;
@@ -156,6 +163,12 @@ struct ops_t {
   };
 
   dag_t *const p_dag;
+
+  /**
+   * idx_t
+   */
+  idx_t idx() const;
+  idx_vec_t idx_vec(int32_t m) const;
 
   /**
    * real_t

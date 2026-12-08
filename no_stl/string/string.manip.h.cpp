@@ -5,8 +5,10 @@
 #include <cstdio>
 
 #include "./string.manip.h"
+#include "./string_view.manip.h"
 namespace mto::no_stl::string::string {
 namespace string = mto::no_stl::string::string;
+namespace string_view = mto::no_stl::string::string_view;
 }
 #include "cpp_tools/defines.h"
 namespace mto::no_stl::string::string {
@@ -166,6 +168,15 @@ int32_t find(string_t const &str, char c) {
 
 bool contains(string_t const &str, char c) {
   return find(str, c) != NOT_FOUND;
+}
+
+bool starts_with(string_t const &src, string_t const &pattern) {
+  return string_view::starts_with(src, pattern);
+}
+
+opt_uint_t<size_t>
+find_first_pos(string_t const &str, string_t const &pattern) {
+  return string_view::find_first_pos(str, pattern);
 }
 
 string_t substr(string_t const &str, size_t pos, size_t size) {

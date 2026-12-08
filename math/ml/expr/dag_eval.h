@@ -9,7 +9,7 @@
 #include "no_stl/byte/byte.h"
 namespace mto::math::ml::expr::dag_eval {
 namespace dag = mto::math::ml::expr::dag;
-using mto::math::ml::expr::values::fmat_t;
+namespace values = mto::math::ml::expr::values;
 using mto::no_stl::unique_ptr::unique_ptr::unique_ptr_t;
 using mto::no_stl::result::error::result_t;
 using mto::no_stl::result::error::error_t;
@@ -23,6 +23,10 @@ namespace mto::math::ml::expr::dag_eval {
 
 using dag::dag_t;
 using dag::node_id_t;
+using values::fmat_t;
+using values::imat_t;
+using values::fvec_t;
+using values::ivec_t;
 
 /**
  */
@@ -32,7 +36,12 @@ struct dag_data_t {
    */
   virtual void zero() = 0;
   virtual float *as_float(node_id_t id) = 0;
+
+  virtual fvec_t as_fvec(node_id_t id) = 0;
+  virtual ivec_t as_ivec(node_id_t id) = 0;
+
   virtual fmat_t as_fmat(node_id_t id) = 0;
+  virtual imat_t as_imat(node_id_t id) = 0;
 
   virtual ~dag_data_t() {}
 };

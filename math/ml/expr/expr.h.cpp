@@ -22,10 +22,6 @@ static mat_t::shape_t to_matshape(dag::shape_t const &s) {
 /**
  * real_t
  */
-real_t::real_t(dag_t *_p_dag, node_id_t _id) : p_dag(_p_dag), id(_id) {
-  REQUIRES(p_dag != nullptr);
-}
-
 void real_t::operator=(real_t const &o) {
   id = o.id;
 }
@@ -103,6 +99,10 @@ real_t exp(real_t x) {
 }
 
 /**
+ * idx_t
+ */
+
+/**
  * vec_t
  */
 vec_t vec_t::operator+(vec_t const &b) const {
@@ -178,6 +178,22 @@ mat_t mat_t::broadcast(shape_t bc_shape) const {
   }
 }
 
+vec_t mat_t::operator[](idx_t idx) const {
+  let t = type_t{dtype_t::f32, {1, shape[1]}};
+  let vec = p_dag->gather({id, idx.id}, t);
+  return vec_t{p_dag, vec, shape[1]};
+}
+
+mat_t mat_t::operator[](idx_vec_t idx) const {
+  let t = type_t{dtype_t::f32, {idx.n, shape[1]}};
+  return res(p_dag->gather({id, idx.id}, t));
+}
+
+mat_t mat_t::scatter(idx_vec_t idx, int32_t dst_num_rows) const {
+  let t = type_t{dtype_t::f32, {dst_num_rows, shape[1]}};
+  return res(p_dag->scatter({id, idx.id}, t));
+}
+
 mat_t mat_t::res(node_id_t res_id) const {
   let t = (*p_dag).nodes[res_id].t;
   return {p_dag, res_id, {t.shape[0], t.shape[1]}, {t.stride[0], t.stride[1]}};
@@ -219,6 +235,19 @@ mat_t sum_all_dims(mat_t mat) {
   let one_m = one.broadcast({mat.shape[0], 1});
   let one_n = one.broadcast({mat.shape[1], 1});
   return (mat * one_n).t() * one_m;
+}
+
+/**
+ * ops: real_t
+ */
+idx_t ops_t::idx() const {
+  let id = p_dag->var(itype);
+  return idx_t{p_dag, id};
+}
+
+idx_vec_t ops_t::idx_vec(int32_t m) const {
+  let id = p_dag->var({dtype_t::i32, {m}});
+  return idx_vec_t{p_dag, id, m};
 }
 
 /**

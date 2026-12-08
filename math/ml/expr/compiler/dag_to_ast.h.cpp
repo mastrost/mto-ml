@@ -103,6 +103,16 @@ _to_ast(dag::special_func_t const &op) {
   return expression_t{call_t{to_c_function(op.func), {value_ast(op.arg)}}};
 }
 
+optional_t<expression_t>
+_to_ast(dag::op_t const &op) {
+  return op.visit([](let &op) { return _to_ast(op); });
+}
+
+optional_t<expression_t>
+_to_ast(dag::idx_op_t const &op) {
+  EXIT_NOT_IMPL();
+}
+
 statement_t
 _to_ast(dag::node_id_t dst, dag::cases_t const &op) {
   auto _if = if_t{};
@@ -218,6 +228,16 @@ struct bw_grad_src_t {
       return _push_contribs_stmts_exp(sub);
     }
     __builtin_unreachable();
+  }
+
+  void _push_contribs_stmts(dag::op_t const &op) {
+    return op.visit([this](let &op) {
+      return _push_contribs_stmts(op);
+    });
+  }
+
+  void _push_contribs_stmts(dag::idx_op_t const &op) {
+    EXIT_NOT_IMPL();
   }
 
   void push_contribs_stmts(dag::any_op_t const &op) {

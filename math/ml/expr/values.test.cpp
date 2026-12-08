@@ -83,11 +83,41 @@ void test_set_matmul() {
   CHECK(to_vecvec(dst) == (vecvec_t{{116, 128}, {278, 308}}));
 }
 
+void test_idx_ops() {
+  vector_t<float> buf_a, buf_g, buf_s, buf_sa, buf_ga;
+  vector_t<int32_t> buf_i;
+
+  let a = create_fmat({{1, 2, 3}, {4, 5, 6}}, buf_a);
+  buf_i = {1, 0, 1};
+  let idx = ivec_t{buf_i.data(), 3, 1};
+
+  // gather: dst(i,:) = a(idx(i),:)
+  let g = create_fmat({{0, 0, 0}, {0, 0, 0}, {0, 0, 0}}, buf_g);
+  gather(g, a, idx);
+  CHECK(to_vecvec(g) == (vecvec_t{{4, 5, 6}, {1, 2, 3}, {4, 5, 6}}));
+
+  // scatter: dst(idx(i),:) = src(i,:)
+  let s = create_fmat({{0, 0, 0}, {0, 0, 0}}, buf_s);
+  scatter(s, g, idx);
+  CHECK(to_vecvec(s) == (vecvec_t{{1, 2, 3}, {4, 5, 6}}));
+
+  // scatter_add: dst(idx(i),:) += src(i,:)
+  let sa = create_fmat({{0, 0, 0}, {0, 0, 0}}, buf_sa);
+  scatter_add(sa, g, idx);
+  CHECK(to_vecvec(sa) == (vecvec_t{{1, 2, 3}, {8, 10, 12}}));
+
+  // gather_add: dst(i,:) += a(idx(i),:)
+  let ga = create_fmat({{0, 0, 0}, {0, 0, 0}, {0, 0, 0}}, buf_ga);
+  gather_add(ga, a, idx);
+  CHECK(to_vecvec(ga) == (vecvec_t{{4, 5, 6}, {1, 2, 3}, {4, 5, 6}}));
+}
+
 UNITTEST() {
   test_mat_broadcast();
   test_set_binop();
   test_set();
   test_set_matmul();
+  test_idx_ops();
 }
 
 }

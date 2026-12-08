@@ -14,34 +14,73 @@ namespace mto::math::ml::expr::values {
 
 /**
  * structs for manipulating data on host side
+ *
+ * TODO: move to generic math lib (maybe math/geometry)
  */
-typedef array_t<int32_t, size_t, 2> matshape_t;
 
-struct fmat_t {
-  typedef matshape_t shape_t;
+/**
+ * vector view
+ */
+typedef int32_t vecshape_t;
 
-  float &operator()(int32_t i, int32_t j) {
-    REQUIRES((i >= 0 && i < shape[0]) && (j >= 0 && j < shape[1]));
-    return *(p + i * stride[0] + j * stride[1]);
+template <typename elt_t>
+struct vec_view_t {
+  typedef vecshape_t shape_t;
+
+  elt_t &operator()(int32_t i) {
+    REQUIRES((i >= 0 && i < shape));
+    return *(p + i * stride);
   }
 
-  fmat_t t() const;
-
-  fmat_t broadcast(shape_t bc_shape) const;
-
-  float *p;
+  elt_t *p;
   shape_t shape;
   shape_t stride;
 };
 
-optional_t<matshape_t>
-get_broadcast_shape(matshape_t a_shape, matshape_t b_shape);
+typedef vec_view_t<float> fvec_t;
+typedef vec_view_t<int32_t> ivec_t;
+
+/**
+ * matrix view
+ */
+typedef array_t<int32_t, size_t, 2> matshape_t;
 
 // a broadcast is just a stride of 0 in the broadcast dimensions.
 // Note that a stride of 0 would also be compatible with non broadcast
 // dimensions with shape 1.
 matshape_t
 get_broadcast_stride(matshape_t src_shape, matshape_t src_stride);
+
+template <typename elt_t>
+struct mat_view_t {
+  typedef matshape_t shape_t;
+
+  elt_t &operator()(int32_t i, int32_t j) {
+    REQUIRES((i >= 0 && i < shape[0]) && (j >= 0 && j < shape[1]));
+    return *(p + i * stride[0] + j * stride[1]);
+  }
+
+  mat_view_t t() const {
+    return {p, {shape[1], shape[0]}, {stride[1], stride[0]}};
+  }
+
+  mat_view_t broadcast(shape_t bc_shape) const {
+    REQUIRES(shape[0] == 1 || shape[0] == bc_shape[0]);
+    REQUIRES(shape[1] == 1 || shape[1] == bc_shape[1]);
+    auto bc_stride = get_broadcast_stride(shape, stride);
+    return {p, bc_shape, bc_stride};
+  }
+
+  elt_t *p;
+  shape_t shape;
+  shape_t stride;
+};
+
+typedef mat_view_t<float> fmat_t;
+typedef mat_view_t<int32_t> imat_t;
+
+optional_t<matshape_t>
+get_broadcast_shape(matshape_t a_shape, matshape_t b_shape);
 
 /**
  * math functions.
@@ -84,14 +123,25 @@ void set_matmul(fmat_t dst, fmat_t a, fmat_t b);
 // dst = a^t
 void set_transpose(fmat_t dst, fmat_t a);
 
+// row gather: dst(i, j) = src(idx(i), j)
+void gather(fmat_t dst, fmat_t src, ivec_t idx);
+// row gather-add: dst(i, j) += src(idx(i), j)
+void gather_add(fmat_t dst, fmat_t src, ivec_t idx);
+// row scatter: dst(idx(i), j) = src(i, j)
+void scatter(fmat_t dst, fmat_t src, ivec_t idx);
+// row scatter-add: dst(idx(i), j) += src(i, j)
+void scatter_add(fmat_t dst, fmat_t src, ivec_t idx);
+
 /**
  * c++ helpers
  */
 typedef vector_t<vector_t<float>> vecvec_t;
 
-void set(fmat_t y, vecvec_t const &m);
+void set(fmat_t dst, vecvec_t const &m);
 vecvec_t to_vecvec(fmat_t a);
 
 fmat_t create_fmat(vecvec_t const &data, vector_t<float> &out_buf);
+
+void set(ivec_t dst, vector_t<int32_t> const &r);
 
 }

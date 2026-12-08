@@ -45,17 +45,6 @@ get_broadcast_shape(matshape_t a_shape, matshape_t b_shape) {
   }
 }
 
-fmat_t fmat_t::t() const {
-  return {p, {shape[1], shape[0]}, {stride[1], stride[0]}};
-}
-
-fmat_t fmat_t::broadcast(shape_t bc_shape) const {
-  REQUIRES(shape[0] == 1 || shape[0] == bc_shape[0]);
-  REQUIRES(shape[1] == 1 || shape[1] == bc_shape[1]);
-  auto bc_stride = get_broadcast_stride(shape, stride);
-  return {p, bc_shape, bc_stride};
-}
-
 /**
  * math functions.
  */
@@ -80,11 +69,9 @@ void set_matmul(fmat_t dst, fmat_t a, fmat_t b) {
   }
 }
 
-template 
-void set_matmul<true>(fmat_t dst, fmat_t a, fmat_t b);
+template void set_matmul<true>(fmat_t dst, fmat_t a, fmat_t b);
 
-template 
-void set_matmul<false>(fmat_t dst, fmat_t a, fmat_t b);
+template void set_matmul<false>(fmat_t dst, fmat_t a, fmat_t b);
 
 void set_transpose(fmat_t dst, fmat_t a) {
   REQUIRES(dst.shape[0] == a.shape[1]);
@@ -96,17 +83,57 @@ void set_transpose(fmat_t dst, fmat_t a) {
   }
 }
 
+void gather(fmat_t dst, fmat_t src, ivec_t idx) {
+  REQUIRES(dst.shape[0] == idx.shape);
+  REQUIRES(dst.shape[1] == src.shape[1]);
+  for (int32_t i = 0; i < dst.shape[0]; ++i) {
+    for (int32_t j = 0; j < dst.shape[1]; ++j) {
+      dst(i, j) = src(idx(i), j);
+    }
+  }
+}
+
+void gather_add(fmat_t dst, fmat_t src, ivec_t idx) {
+  REQUIRES(dst.shape[0] == idx.shape);
+  REQUIRES(dst.shape[1] == src.shape[1]);
+  for (int32_t i = 0; i < dst.shape[0]; ++i) {
+    for (int32_t j = 0; j < dst.shape[1]; ++j) {
+      dst(i, j) += src(idx(i), j);
+    }
+  }
+}
+
+void scatter(fmat_t dst, fmat_t src, ivec_t idx) {
+  REQUIRES(src.shape[0] == idx.shape);
+  REQUIRES(src.shape[1] == dst.shape[1]);
+  for (int32_t i = 0; i < src.shape[0]; ++i) {
+    for (int32_t j = 0; j < src.shape[1]; ++j) {
+      dst(idx(i), j) = src(i, j);
+    }
+  }
+}
+
+void scatter_add(fmat_t dst, fmat_t src, ivec_t idx) {
+  REQUIRES(src.shape[0] == idx.shape);
+  REQUIRES(src.shape[1] == dst.shape[1]);
+  for (int32_t i = 0; i < src.shape[0]; ++i) {
+    for (int32_t j = 0; j < src.shape[1]; ++j) {
+      dst(idx(i), j) += src(i, j);
+    }
+  }
+}
+
 /**
  * c++ helpers
  */
 
-void set(fmat_t y, vecvec_t const &m) {
-  REQUIRES(int32_t(m.size()) == y.shape[0]);
+void set(fmat_t dst, vecvec_t const &m) {
+  REQUIRES(int32_t(m.size()) == dst.shape[0]);
   for (let i : m.foreach_index()) {
     let &r = m[i];
-    REQUIRES(int32_t(r.size()) == y.shape[1]);
+    REQUIRES(int32_t(r.size()) == dst.shape[1]);
     for (let j : r.foreach_index()) {
-      y(i, j) = r[j];
+      dst(i, j) = r[j];
     }
   }
 }
@@ -135,6 +162,13 @@ fmat_t create_fmat(vecvec_t const &data, vector_t<float> &out_buf) {
     }
   }
   return fmat_t{out_buf.data(), {m, n}, {n, 1}};
+}
+
+void set(ivec_t dst, vector_t<int32_t> const &r) {
+  REQUIRES(int(r.size()) == dst.shape);
+  for (let i : r.foreach_index()) {
+    dst(i) = r[i];
+  }
 }
 
 }
