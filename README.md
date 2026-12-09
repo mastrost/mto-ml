@@ -20,12 +20,17 @@ Although originally designed for educational purposes, its goal is:
 - MultiLayerPerceptron on top of all that (`mlp/`)
 
 ## Examples:
-- makemore-style examples: bigram name generator works, MLP version is a WIP (`projects/makemore/`)
+makemore-style examples: bigram name generator works, MLP version is a WIP (`projects/makemore/`)
+[full example](math/ml/projects/makemore/bigram_tensor_nn.main.cpp)
 
 ```c++
 /**
  * Linear char prediction model using matrices and lookup operations for efficiency
+ * [full example](math/ml/projects/makemore/bigram_tensor_nn.main.cpp)
  */
+typedef array_t<char, size_t, 2> bigram_t;
+static constexpr size_t num_chars = 28; // with < and > for word begin / end
+
 result_t<> run_lookup(vector_t<bigram_t> const &bigrams) {
   auto const b = int(bigrams.size()); // batch size
 
@@ -37,9 +42,9 @@ result_t<> run_lookup(vector_t<bigram_t> const &bigrams) {
   ////////////////////
   // Model description
   // (X, Y) == (char -> next char), used as indices
-  auto const Ix = ops.idx_vec(b);
-  auto const Iy = ops.idx_mat(b, 1);
-  // The matrice of logits. row `i` represents the logits
+  auto const Ix = ops.idx_vec(b); // array of indices: the input chars
+  auto const Iy = ops.idx_mat(b, 1); // array of indices: the predicted chars (we use a column matrix to use it with `take_along_axis`)
+  // `W`: the matrix of logits. row `i` represents the logits
   // used to predict the next char of char `i`.
   auto const W = ops.mat(28, 28, false);
 
@@ -60,6 +65,7 @@ result_t<> run_lookup(vector_t<bigram_t> const &bigrams) {
   auto const p_dag_eval = dag_eval::create_dag_evaluator(&dag);
   auto const p_values = p_dag_eval->allocate();
 
+  // host handles to the data, to fill/retrieve data
   auto X_values = p_values->get_ivec(Ix.id);
   auto Y_values = p_values->get_imat(Iy.id);
 
@@ -77,9 +83,11 @@ result_t<> run_lookup(vector_t<bigram_t> const &bigrams) {
   auto &dloss = p_bw_grad_values->get_fmat(Loss.id)(0, 0);
   auto dW = p_bw_grad_values->get_fmat(W.id);
 
+  // sipmle gradient descent
   fit_matrix_model(*p_dag_eval, *p_values, *p_bw_grad_values,
                    loss, dloss, W_values, dW, 100, 50.f);
 
+  // makes a few word predictions
   make_predictions(W_values, 10, 0);
 
   return empty_t{};
