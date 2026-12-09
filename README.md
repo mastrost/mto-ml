@@ -22,6 +22,69 @@ Although originally designed for educational purposes, its goal is:
 ## Examples:
 - makemore-style examples: bigram name generator works, MLP version is a WIP (`projects/makemore/`)
 
+```c++
+/**
+ * Linear char prediction model using matrices and lookup operations for efficiency
+ */
+result_t<> run_lookup(vector_t<bigram_t> const &bigrams) {
+  auto const b = int(bigrams.size()); // batch size
+
+  // Dag host declaration.
+  auto dag = dag::dag_t{};
+  // `ops` is used for free floating functions (such as new variable creation)
+  auto ops = expr::ops_t{&dag};
+
+  ////////////////////
+  // Model description
+  // (X, Y) == (char -> next char), used as indices
+  auto const Ix = ops.idx_vec(b);
+  auto const Iy = ops.idx_mat(b, 1);
+  // The matrice of logits. row `i` represents the logits
+  // used to predict the next char of char `i`.
+  auto const W = ops.mat(28, 28, false);
+
+  // take one row per input char: use 'gather' (operator[])
+  auto const Logits = W[Ix];
+  CHECK(Logits.shape == shape({b, 28}));
+  auto const Logits_exp = exp(Logits); // (b, 28)
+  auto const Probas = Logits_exp / sum_last_dim(Logits_exp);
+  CHECK(Probas.shape == shape({b, 28}));
+  // selects the cols of Probas
+  auto const Likelyhoods = -log(Probas.take_along_axis(1, Iy));
+  CHECK(Likelyhoods.shape == shape({b, 1}));
+  auto const Loss = sum_all_dims(Likelyhoods) / ops.const_mat({{float(b)}});
+  CHECK(Loss.shape == shape({1, 1}));
+
+  ////////////////////
+  // Model evaluation
+  auto const p_dag_eval = dag_eval::create_dag_evaluator(&dag);
+  auto const p_values = p_dag_eval->allocate();
+
+  auto X_values = p_values->get_ivec(Ix.id);
+  auto Y_values = p_values->get_imat(Iy.id);
+
+  for (auto const i_b : bigrams.foreach_index()) {
+    X_values(i_b) = common::to_index(bigrams[i_b][0]);
+    Y_values(i_b, 0) = common::to_index(bigrams[i_b][1]);
+  }
+
+  auto W_values = p_values->get_fmat(W.id);
+  init_logits_weights(W_values);
+
+  auto &loss = p_values->get_fmat(Loss.id)(0, 0);
+
+  auto const p_bw_grad_values = p_dag_eval->allocate();
+  auto &dloss = p_bw_grad_values->get_fmat(Loss.id)(0, 0);
+  auto dW = p_bw_grad_values->get_fmat(W.id);
+
+  fit_matrix_model(*p_dag_eval, *p_values, *p_bw_grad_values,
+                   loss, dloss, W_values, dW, 100, 50.f);
+
+  make_predictions(W_values, 10, 0);
+
+  return empty_t{};
+}
+```
 
 ## License
 
