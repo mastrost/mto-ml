@@ -128,6 +128,14 @@ node_id_t dag_t::scatter(scatter_t op, type_t t) {
   return push(idx_op_t{op}, t);
 }
 
+node_id_t dag_t::take_along_axis(take_along_axis_t op, type_t t) {
+  return push(idx_op_t{op}, t);
+}
+
+node_id_t dag_t::put_along_axis(put_along_axis_t op, type_t t) {
+  return push(idx_op_t{op}, t);
+}
+
 node_id_t dag_t::push(any_op_t const &op, type_t t) {
   let id = nodes.size();
   nodes.push_back({op, t, insert_var(t)});

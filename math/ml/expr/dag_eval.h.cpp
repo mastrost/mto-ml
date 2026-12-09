@@ -308,19 +308,41 @@ struct eval_t {
   }
 
   void set_result(node_id_t dst_id, gather_t const &op) const {
-    if (!vals.is_mat(op.mat) && !vals.is_vec(op.idx)) {
+    if (!vals.is_mat(dst_id) || !vals.is_mat(op.src) || !vals.is_vec(op.idx)) {
       EXIT_NOT_IMPL();
-    } else {
-      values::gather(vals.get_fmat(val(dst_id)),
-                     vals.get_fmat(val(op.mat)),
-                     vals.get_ivec(val(op.idx)));
     }
+    values::gather(vals.get_fmat(val(dst_id)),
+                   vals.get_fmat(val(op.src)),
+                   vals.get_ivec(val(op.idx)));
   }
 
   void set_result(node_id_t dst_id, scatter_t const &op) const {
+    if (!vals.is_mat(dst_id) || !vals.is_mat(op.src) || !vals.is_vec(op.idx)) {
+      EXIT_NOT_IMPL();
+    }
     values::scatter(vals.get_fmat(val(dst_id)),
-                    vals.get_fmat(val(op.mat)),
+                    vals.get_fmat(val(op.src)),
                     vals.get_ivec(val(op.idx)));
+  }
+
+  void set_result(node_id_t dst_id, take_along_axis_t const &op) const {
+    if (!vals.is_mat(dst_id) || !vals.is_mat(op.src) || !vals.is_mat(op.idx)) {
+      EXIT_NOT_IMPL();
+    }
+    values::take_along_axis(vals.get_fmat(val(dst_id)),
+                            vals.get_fmat(val(op.src)),
+                            op.axis,
+                            vals.get_imat(val(op.idx)));
+  }
+
+  void set_result(node_id_t dst_id, put_along_axis_t const &op) const {
+    if (!vals.is_mat(dst_id) || !vals.is_mat(op.src) || !vals.is_mat(op.idx)) {
+      EXIT_NOT_IMPL();
+    }
+    values::put_along_axis(vals.get_fmat(val(dst_id)),
+                           vals.get_fmat(val(op.src)),
+                           op.axis,
+                           vals.get_imat(val(op.idx)));
   }
 
   void _set_result(node_id_t dst_id, idx_op_t const &op) const {
@@ -436,14 +458,34 @@ struct fw_grad_eval_t {
 
   void set_result(node_id_t dst_id, gather_t const &op) {
     values::gather(vals.get_fmat(fw_grad(dst_id)),
-                   vals.get_fmat(fw_grad(op.mat)),
+                   vals.get_fmat(fw_grad(op.src)),
                    vals.get_ivec(val(op.idx)));
   }
 
   void set_result(node_id_t dst_id, scatter_t const &op) {
     values::scatter(vals.get_fmat(fw_grad(dst_id)),
-                    vals.get_fmat(fw_grad(op.mat)),
+                    vals.get_fmat(fw_grad(op.src)),
                     vals.get_ivec(val(op.idx)));
+  }
+
+  void set_result(node_id_t dst_id, take_along_axis_t const &op) {
+    if (!vals.is_mat(dst_id) || !vals.is_mat(op.src) || !vals.is_mat(op.idx)) {
+      EXIT_NOT_IMPL();
+    }
+    values::take_along_axis(vals.get_fmat(fw_grad(dst_id)),
+                            vals.get_fmat(fw_grad(op.src)),
+                            op.axis,
+                            vals.get_imat(val(op.idx)));
+  }
+
+  void set_result(node_id_t dst_id, put_along_axis_t const &op) {
+    if (!vals.is_mat(dst_id) || !vals.is_mat(op.src) || !vals.is_mat(op.idx)) {
+      EXIT_NOT_IMPL();
+    }
+    values::put_along_axis(vals.get_fmat(fw_grad(dst_id)),
+                           vals.get_fmat(fw_grad(op.src)),
+                           op.axis,
+                           vals.get_imat(val(op.idx)));
   }
 
   void _set_result(node_id_t dst_id, idx_op_t const &op) {
@@ -553,15 +595,35 @@ struct bw_grad_eval_t {
   }
 
   void set_contribs(node_id_t grad_id, gather_t const &op) {
-    values::scatter_add(vals.get_fmat(bw_grad(op.mat)),
+    values::scatter_add(vals.get_fmat(bw_grad(op.src)),
                         vals.get_fmat(bw_grad(grad_id)),
                         vals.get_ivec(val(op.idx)));
   }
 
   void set_contribs(node_id_t grad_id, scatter_t const &op) {
-    values::gather_add(vals.get_fmat(bw_grad(op.mat)),
+    values::gather_add(vals.get_fmat(bw_grad(op.src)),
                        vals.get_fmat(bw_grad(grad_id)),
                        vals.get_ivec(val(op.idx)));
+  }
+
+  void set_contribs(node_id_t grad_id, take_along_axis_t const &op) {
+    if (!vals.is_mat(grad_id) || !vals.is_mat(op.src) || !vals.is_mat(op.idx)) {
+      EXIT_NOT_IMPL();
+    }
+    values::put_along_axis_add(vals.get_fmat(bw_grad(op.src)),
+                               vals.get_fmat(bw_grad(grad_id)),
+                               op.axis,
+                               vals.get_imat(val(op.idx)));
+  }
+
+  void set_contribs(node_id_t grad_id, put_along_axis_t const &op) {
+    if (!vals.is_mat(grad_id) || !vals.is_mat(op.src) || !vals.is_mat(op.idx)) {
+      EXIT_NOT_IMPL();
+    }
+    values::take_along_axis_add(vals.get_fmat(bw_grad(op.src)),
+                                vals.get_fmat(bw_grad(grad_id)),
+                                op.axis,
+                                vals.get_imat(val(op.idx)));
   }
 
   void _set_contribs(node_id_t grad_id, idx_op_t const &op) {
@@ -661,19 +723,19 @@ create_dag_evaluator(dag_t const *p_dag) {
       return dag_values_t{p_dag}.get_fptr({data.data(), id});
     }
 
-    fvec_t as_fvec(node_id_t id) {
+    fvec_t get_fvec(node_id_t id) {
       return dag_values_t{p_dag}.get_fvec({data.data(), id});
     }
 
-    ivec_t as_ivec(node_id_t id) {
+    ivec_t get_ivec(node_id_t id) {
       return dag_values_t{p_dag}.get_ivec({data.data(), id});
     }
 
-    fmat_t as_fmat(node_id_t id) {
+    fmat_t get_fmat(node_id_t id) {
       return dag_values_t{p_dag}.get_fmat({data.data(), id});
     }
 
-    imat_t as_imat(node_id_t id) {
+    imat_t get_imat(node_id_t id) {
       return dag_values_t{p_dag}.get_imat({data.data(), id});
     }
 

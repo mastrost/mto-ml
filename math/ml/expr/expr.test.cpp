@@ -122,51 +122,51 @@ void test_mat_expressions() {
     let D = C.t() * (C * _const); // (1, 1)
     let p_dag_eval = dag_eval::create_dag_evaluator(&dag);
     auto p_values = p_dag_eval->allocate();
-    // set(p_values->as_fmat(_const.id), {{_const_val}});
-    set(p_values->as_fmat(A.id), {{1, 2, 3}, {4, 5, 6}});
-    set(p_values->as_fmat(B.id), {{10}, {20}, {30}});
+    // set(p_values->get_fmat(_const.id), {{_const_val}});
+    set(p_values->get_fmat(A.id), {{1, 2, 3}, {4, 5, 6}});
+    set(p_values->get_fmat(B.id), {{10}, {20}, {30}});
 
     let res = p_dag_eval->eval(*p_values);
-    auto matC = p_values->as_fmat(C.id);
+    auto matC = p_values->get_fmat(C.id);
     CHECK(matC.shape == (shape_t{2, 1}));
     let c0 = float(1 * 10 + 2 * 20 + 3 * 30);
     let c1 = float(4 * 10 + 5 * 20 + 6 * 30);
     CHECK(matC(0, 0) == c0);
     CHECK(matC(1, 0) == c1);
 
-    auto matD = p_values->as_fmat(D.id);
+    auto matD = p_values->get_fmat(D.id);
     CHECK(matD.shape == (shape_t{1, 1}));
     CHECK(matD(0, 0) == (c0 * c0 + c1 * c1) * _const_val);
 
     auto p_bw_grad_values = p_dag_eval->allocate();
 
     // bw grad
-    using values::vecvec_t;
-    auto bw_dD_dB = vecvec_t{{0}, {0}, {0}};
+    using values::fvecvec_t;
+    auto bw_dD_dB = fvecvec_t{{0}, {0}, {0}};
     {
       p_bw_grad_values->zero();
-      set(p_bw_grad_values->as_fmat(D.id), {{1}});
+      set(p_bw_grad_values->get_fmat(D.id), {{1}});
       let bw_res = p_dag_eval->eval_bw_grad(*p_values, *p_bw_grad_values);
       CHECK(bw_res);
-      bw_dD_dB = to_vecvec(p_bw_grad_values->as_fmat(B.id));
+      bw_dD_dB = to_vecvec(p_bw_grad_values->get_fmat(B.id));
     }
 
     // fw grad
-    auto fw_dD_dB = vecvec_t{{0}, {0}, {0}};
+    auto fw_dD_dB = fvecvec_t{{0}, {0}, {0}};
     {
       auto p_fw_grad_values = p_dag_eval->allocate();
 
-      let d_B0 = vecvec_t{{1}, {0}, {0}};
-      let d_B1 = vecvec_t{{0}, {1}, {0}};
-      let d_B2 = vecvec_t{{0}, {0}, {1}};
+      let d_B0 = fvecvec_t{{1}, {0}, {0}};
+      let d_B1 = fvecvec_t{{0}, {1}, {0}};
+      let d_B2 = fvecvec_t{{0}, {0}, {1}};
 
       int i = 0;
       for (let &d_B : {d_B0, d_B1, d_B2}) {
         p_fw_grad_values->zero();
-        set(p_fw_grad_values->as_fmat(B.id), d_B);
+        set(p_fw_grad_values->get_fmat(B.id), d_B);
         let fw_res = p_dag_eval->eval_fw_grad(*p_values, *p_fw_grad_values);
         CHECK(fw_res);
-        let d_D = p_fw_grad_values->as_fmat(D.id)(0, 0);
+        let d_D = p_fw_grad_values->get_fmat(D.id)(0, 0);
         fw_dD_dB[i++][0] = d_D;
       }
     }
@@ -188,21 +188,21 @@ void test_idx_ops() {
 
   let p_dag_eval = dag_eval::create_dag_evaluator(&dag);
   auto p_values = p_dag_eval->allocate();
-  set(p_values->as_fmat(A.id), {{1, 2, 3}, {4, 5, 6}});
-  set(p_values->as_ivec(I.id), {1, 1, 1, 0});
+  set(p_values->get_fmat(A.id), {{1, 2, 3}, {4, 5, 6}});
+  set(p_values->get_ivec(I.id), {1, 1, 1, 0});
 
   let res = p_dag_eval->eval(*p_values);
   CHECK(res);
-  let b = to_vecvec(p_values->as_fmat(B.id));
-  CHECK((b == values::vecvec_t{
+  let b = to_vecvec(p_values->get_fmat(B.id));
+  CHECK((b == values::fvecvec_t{
                   {4, 5, 6},
                   {4, 5, 6},
                   {4, 5, 6},
                   {1, 2, 3},
               }));
   // scatter(gather(A, I), I) == A
-  let d = to_vecvec(p_values->as_fmat(D.id));
-  CHECK((d == values::vecvec_t{
+  let d = to_vecvec(p_values->get_fmat(D.id));
+  CHECK((d == values::fvecvec_t{
                   {1, 2, 3},
                   {4, 5, 6},
               }));
@@ -247,26 +247,26 @@ void test_least_square_optimisation() {
   // expression 'compilation' (here the interpretor is used)
   let p_dag_eval = dag_eval::create_dag_evaluator(&dag);
   let p_values = p_dag_eval->allocate();
-  p_values->as_fmat(num_samples.id)(0, 0) = _b;
+  p_values->get_fmat(num_samples.id)(0, 0) = _b;
 
-  auto X_values = p_values->as_fmat(X_samples.id);
-  auto Y_values = p_values->as_fmat(Y_samples.id);
+  auto X_values = p_values->get_fmat(X_samples.id);
+  auto Y_values = p_values->get_fmat(Y_samples.id);
   // set samples values once and for all
   for (let i_s : samples.foreach_rindex()) {
     X_values(i_s, 0) = samples[i_s].x;
     Y_values(i_s, 0) = samples[i_s].y;
   }
-  auto &a = p_values->as_fmat(A.id)(0, 0);
-  auto &b = p_values->as_fmat(B.id)(0, 0);
-  auto &loss = p_values->as_fmat(Loss.id)(0, 0);
+  auto &a = p_values->get_fmat(A.id)(0, 0);
+  auto &b = p_values->get_fmat(B.id)(0, 0);
+  auto &loss = p_values->get_fmat(Loss.id)(0, 0);
   // init a & b
   a = 0;
   b = 0;
 
   let p_bw_grad_values = p_dag_eval->allocate();
-  auto &dloss = p_bw_grad_values->as_fmat(Loss.id)(0, 0);
-  auto &da = p_bw_grad_values->as_fmat(A.id)(0, 0);
-  auto &db = p_bw_grad_values->as_fmat(B.id)(0, 0);
+  auto &dloss = p_bw_grad_values->get_fmat(Loss.id)(0, 0);
+  auto &da = p_bw_grad_values->get_fmat(A.id)(0, 0);
+  auto &db = p_bw_grad_values->get_fmat(B.id)(0, 0);
 
   for (int i = 0; i < 1000; ++i) {
     printf("%f, %f: %f\n", a, b, loss);

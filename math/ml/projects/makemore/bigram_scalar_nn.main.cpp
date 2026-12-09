@@ -15,7 +15,7 @@
 #include "no_stl/span/span.h"
 #include "no_stl/math/functions.h"
 #include "cpp_tools/main.h"
-namespace mto::math::ml::projects::makemore::bigram {
+namespace mto::math::ml::projects::makemore::bigram_scalar_nn {
 namespace common = mto::math::ml::projects::makemore::common;
 namespace expr = mto::math::ml::expr::expr;
 namespace mlp = mto::math::ml::mlp::mlp;
@@ -32,9 +32,14 @@ using mto::no_stl::span::span::cspan_t;
 using mto::no_stl::math::functions::min;
 }
 #include "cpp_tools/defines.h"
-namespace mto::math::ml::projects::makemore::bigram {
+namespace mto::math::ml::projects::makemore::bigram_scalar_nn {
 
 using namespace common;
+
+/**
+ * Legacy pur scalar neuron network model (no tensor).
+ * Uses the abstractions of a 'model' , 'loss', predictor, etc.
+ */
 
 // samples adapted to nll loss function:
 //  X: one hot encoding

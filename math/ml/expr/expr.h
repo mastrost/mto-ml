@@ -84,10 +84,26 @@ struct idx_t {
   node_id_t id;
 };
 
+/**
+ * strongly typed handle for array index types
+ * type = {dtype_t::i32, {n}}
+ */
 struct idx_vec_t {
   dag_t *const p_dag;
   node_id_t id;
   int32_t n;
+};
+
+/**
+ * strongly typed handle for matrix index types
+ * type = {dtype_t::i32, {n, m}}
+ */
+struct idx_mat_t {
+  typedef array_t<int32_t, size_t, 2> shape_t;
+
+  dag_t *const p_dag;
+  node_id_t id;
+  shape_t shape;
 };
 
 /**
@@ -125,13 +141,18 @@ struct mat_t {
   // view cast
   mat_t t() const;
   mat_t broadcast(shape_t bc_shape) const;
-  // index selection "gather/scatter"
-  // selection over first dimension (with copy semantics):
+
+  // "slice gather/scatter" (aka index selection)
+  // selection over first dimension:
   vec_t operator[](idx_t idx) const;
   mat_t operator[](idx_vec_t) const;
-  // reverse operation of gather (operator[])
   mat_t scatter(idx_vec_t idx, int32_t dst_num_rows) const;
-  // tensor_t operator[](idx_tensor_t) const;
+
+  // 'per-element gather/scatter' along an axis.
+  // `idx` describes which elements to keep
+  mat_t take_along_axis(int32_t axis, idx_mat_t idx) const;
+  // reverse of take_along_axis
+  mat_t put_along_axis(int32_t axis, idx_mat_t idx) const;
 
   ops_t ops() const;
   type_t type() const;
@@ -169,6 +190,7 @@ struct ops_t {
    */
   idx_t idx() const;
   idx_vec_t idx_vec(int32_t m) const;
+  idx_mat_t idx_mat(int32_t m, int32_t n) const;
 
   /**
    * real_t

@@ -11,7 +11,7 @@
 #include "no_stl/system/file/file_utils.h"
 #include "no_stl/math/functions.h"
 #include "no_stl/vector/vector.h"
-namespace mto::math::ml::projects::makemore::bigram2 {
+namespace mto::math::ml::projects::makemore::bigram_tensor_nn {
 namespace common = mto::math::ml::projects::makemore::common;
 namespace expr = mto::math::ml::expr::expr;
 namespace dag = mto::math::ml::expr::dag;
@@ -25,7 +25,18 @@ using mto::no_stl::math::functions::min;
 using mto::no_stl::vector::vector::vector_t;
 }
 #include "cpp_tools/defines.h"
-namespace mto::math::ml::projects::makemore::bigram2 {
+namespace mto::math::ml::projects::makemore::bigram_tensor_nn {
+
+/**
+ * Tensor (matrices are enough) based model of character prediction. 
+ * 2 flavors are implemented:
+ *  - one hot encoding: only requires matrix operations
+ *  - lookup based (much faster): requires row and element selection operations
+ *
+ * Does not use a formal notion of model or predictor: we just
+ * build the model expression and fit the data with a trivial
+ * gradient descent defined here.
+ */
 
 typedef expr::mat_t::shape_t shape_t;
 using common::bigram_t;
@@ -34,25 +45,19 @@ shape_t shape(shape_t x) {
   return x;
 }
 
-std::mt19937 gen(0);
-
-size_t sample(vector_t<float> const &probs) {
-  std::discrete_distribution<size_t> dist(probs.begin(), probs.end());
-  return dist(gen);
-}
-
-// Fits a model whose weights is in a matrix shape.
-// TODO: We may create an abstraction for 'parameters' with registration,
-//       to handle any type of parameters (even composite types)
-void fit_mat_model(dag_eval::evaluator_t &dag_eval,
-                   dag_eval::dag_data_t &values,
-                   dag_eval::dag_data_t &bw_grad_values,
-                   float &loss,             // points inside `values`
-                   float &dloss,            // points inside `bw_grad_values`
-                   values::fmat_t W_values, // points inside `values`
-                   values::fmat_t dW,       // points inside `bw_grad_values`
-                   int32_t max_epochs,
-                   float learning_rate) {
+// Generically fits a model whose weights is in a matrix shape.
+// TODO: to be generalized: we may create an abstraction for
+//       'parameters' with registration, to handle any type of
+//       parameters (even composite types)
+void fit_matrix_model(dag_eval::evaluator_t &dag_eval,
+                      dag_eval::dag_data_t &values,
+                      dag_eval::dag_data_t &bw_grad_values,
+                      float &loss,             // points inside `values`
+                      float &dloss,            // points inside `bw_grad_values`
+                      values::fmat_t W_values, // points inside `values`
+                      values::fmat_t dW,       // points inside `bw_grad_values`
+                      int32_t max_epochs,
+                      float learning_rate) {
   for (int e = 0; e < max_epochs; ++e) {
     let eval_res = dag_eval.eval(values);
     CHECK(eval_res);
@@ -61,12 +66,48 @@ void fit_mat_model(dag_eval::evaluator_t &dag_eval,
     dloss = 1;
     let bw_grad_eval_res = dag_eval.eval_bw_grad(values, bw_grad_values);
     CHECK(bw_grad_eval_res);
-    let lr = 50.f;
     for (int32_t i = 0; i < W_values.shape[0]; ++i) {
       for (int32_t j = 0; j < W_values.shape[1]; ++j) {
-        W_values(i, j) -= dW(i, j) * lr;
+        W_values(i, j) -= dW(i, j) * learning_rate;
       }
     }
+  }
+}
+
+void init_logits_weights(values::fmat_t W_values) {
+  for (int32_t i = 0; i < W_values.shape[0]; ++i) {
+    for (int32_t j = 0; j < W_values.shape[1]; ++j) {
+      W_values(i, j) = 1.f / 28.f;
+    }
+  }
+}
+
+void make_predictions(values::fmat_t W_values,
+                      int32_t num_words, int32_t seed) {
+  std::mt19937 gen(seed);
+
+  let sample = [&gen](vector_t<float> const &probs) -> size_t {
+    std::discrete_distribution<size_t> dist(probs.begin(), probs.end());
+    return dist(gen);
+  };
+
+  for (auto w = 0; w < num_words; ++w) {
+    auto c = common::begin;
+    while (c != common::end) {
+      printf("%c", c);
+      // probs for char c = softmax(W(c, :))
+      vector_t<float> probs;
+      float sum_exp = 0.f;
+      for (int32_t j = 0; j < W_values.shape[1]; ++j) {
+        sum_exp += std::exp(W_values(common::to_index(c), j));
+      }
+      for (int32_t j = 0; j < W_values.shape[1]; ++j) {
+        probs.push_back(std::exp(W_values(common::to_index(c), j)) / sum_exp);
+      }
+      CHECK(probs.size() == 28);
+      c = common::to_char(sample(probs));
+    }
+    printf("%c\n", c);
   }
 }
 
@@ -75,6 +116,9 @@ void fit_mat_model(dag_eval::evaluator_t &dag_eval,
 //        This can be implemented with matrix operations only.
 result_t<> run_one_hot(vector_t<bigram_t> const &bigrams) {
   let b = int(bigrams.size()); // batch size
+
+  ////////////////////
+  // Model description
   // X, Y: one hot encoded (char -> next char)
 
   auto dag = dag::dag_t{};
@@ -108,12 +152,13 @@ result_t<> run_one_hot(vector_t<bigram_t> const &bigrams) {
   let Loss = sum_all_dims(Likelyhoods) / ops.const_mat({{float(b)}});
   CHECK(Loss.shape == shape({1, 1}));
 
-  // model evaluation
+  ////////////////////
+  // Model evaluation
   let p_dag_eval = dag_eval::create_dag_evaluator(&dag);
   let p_values = p_dag_eval->allocate();
   // set samples (X Y) one and for all
-  auto X_values = p_values->as_fmat(X.id);
-  auto Y_values = p_values->as_fmat(Y.id);
+  auto X_values = p_values->get_fmat(X.id);
+  auto Y_values = p_values->get_fmat(Y.id);
   for (let &i_bigram : bigrams.foreach_index()) {
     let x_one_hot = common::char_one_hot(bigrams[i_bigram][0]);
     let y_one_hot = common::char_one_hot(bigrams[i_bigram][1]);
@@ -122,70 +167,80 @@ result_t<> run_one_hot(vector_t<bigram_t> const &bigrams) {
       Y_values(i_bigram, k) = y_one_hot[k];
     }
   }
-  // init weights
-  auto W_values = p_values->as_fmat(W.id);
-  for (int32_t i = 0; i < W.shape[0]; ++i) {
-    for (int32_t j = 0; j < W.shape[1]; ++j) {
-      W_values(i, j) = 1.f / 28.f;
-    }
-  }
 
-  auto &loss = p_values->as_fmat(Loss.id)(0, 0);
+  auto W_values = p_values->get_fmat(W.id);
+  init_logits_weights(W_values);
+
+  auto &loss = p_values->get_fmat(Loss.id)(0, 0);
 
   let p_bw_grad_values = p_dag_eval->allocate();
-  auto &dloss = p_bw_grad_values->as_fmat(Loss.id)(0, 0);
-  auto dW = p_bw_grad_values->as_fmat(W.id);
+  auto &dloss = p_bw_grad_values->get_fmat(Loss.id)(0, 0);
+  auto dW = p_bw_grad_values->get_fmat(W.id);
 
-  fit_mat_model(*p_dag_eval, *p_values, *p_bw_grad_values,
-                loss, dloss, W_values, dW, 100, 50.f);
+  fit_matrix_model(*p_dag_eval, *p_values, *p_bw_grad_values,
+                   loss, dloss, W_values, dW, 100, 50.f);
 
-  // make a few predictions
-  for (int w = 0; w < 10; ++w) {
-    auto c = common::begin;
-    while (c != common::end) {
-      printf("%c", c);
-      // probs for char c = softmax(W(c, :))
-      vector_t<float> probs;
-      float sum_exp = 0.f;
-      for (int32_t j = 0; j < W_values.shape[1]; ++j) {
-        sum_exp += std::exp(W_values(common::to_index(c), j));
-      }
-      for (int32_t j = 0; j < W_values.shape[1]; ++j) {
-        probs.push_back(std::exp(W_values(common::to_index(c), j)) / sum_exp);
-      }
-      CHECK(probs.size() == 28);
-      c = common::to_char(sample(probs));
-    }
-    printf("%c\n", c);
-  }
+  make_predictions(W_values, 10, 0);
 
   return empty_t{};
 }
 
+/**
+ * same model as `run_one_hot`, but using lookup instead.
+ *  - slice gather (index selection) to create the input: select rows
+ *  - take_along_axis (element selection) to filter the
+ *    the predicted char: filter cols
+ */
 result_t<> run_lookup(vector_t<bigram_t> const &bigrams) {
   let b = int(bigrams.size()); // batch size
 
+  ////////////////////
+  // Model description
   // X, Y: (char -> next char), used as indices
   auto dag = dag::dag_t{};
   auto ops = expr::ops_t{&dag};
   let W = ops.mat(28, 28, false);
   let Ix = ops.idx_vec(b);
-  // let Iy = ops.idx_vec(b);
+  // take_along_axis wants a matrix
+  let Iy = ops.idx_mat(b, 1);
   // take one row per input char
   let Logits = W[Ix];
   CHECK(Logits.shape == shape({b, 28}));
   let Logits_exp = exp(Logits); // (b, 28)
   let Probas = Logits_exp / sum_last_dim(Logits_exp);
   CHECK(Probas.shape == shape({b, 28}));
-  
-  //TODO: 
-  // - impl and use 'take along axis' on the *colons* of Probas using Iy 
-  //   -> a 'gather' with indice aligment:
-  //      instead of a simple M[I], we have: M[i, I[i]]
-  //
-  // Likelyhoods = - log(Probal.take_along_axis(1, Yi));
-  // CHECK(Likelyhoods.shape == b);
-  EXIT_NOT_IMPL();
+  // selects the cols of Probas
+  let Likelyhoods = -log(Probas.take_along_axis(1, Iy));
+  CHECK(Likelyhoods.shape == shape({b, 1}));
+  let Loss = sum_all_dims(Likelyhoods) / ops.const_mat({{float(b)}});
+  CHECK(Loss.shape == shape({1, 1}));
+
+  ////////////////////
+  // Model evaluation
+  let p_dag_eval = dag_eval::create_dag_evaluator(&dag);
+  let p_values = p_dag_eval->allocate();
+
+  auto X_values = p_values->get_ivec(Ix.id);
+  auto Y_values = p_values->get_imat(Iy.id);
+
+  for (let i_b : bigrams.foreach_index()) {
+    X_values(i_b) = common::to_index(bigrams[i_b][0]);
+    Y_values(i_b, 0) = common::to_index(bigrams[i_b][1]);
+  }
+
+  auto W_values = p_values->get_fmat(W.id);
+  init_logits_weights(W_values);
+
+  auto &loss = p_values->get_fmat(Loss.id)(0, 0);
+
+  let p_bw_grad_values = p_dag_eval->allocate();
+  auto &dloss = p_bw_grad_values->get_fmat(Loss.id)(0, 0);
+  auto dW = p_bw_grad_values->get_fmat(W.id);
+
+  fit_matrix_model(*p_dag_eval, *p_values, *p_bw_grad_values,
+                   loss, dloss, W_values, dW, 100, 50.f);
+
+  make_predictions(W_values, 10, 0);
 
   return empty_t{};
 }

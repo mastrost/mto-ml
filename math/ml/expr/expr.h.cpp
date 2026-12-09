@@ -194,6 +194,23 @@ mat_t mat_t::scatter(idx_vec_t idx, int32_t dst_num_rows) const {
   return res(p_dag->scatter({id, idx.id}, t));
 }
 
+mat_t mat_t::take_along_axis(int32_t axis, idx_mat_t idx) const {
+  REQUIRES(axis == 0 || axis == 1);
+  REQUIRES(idx.shape[1 - axis] == shape[1 - axis]);
+  auto t_shape = shape;
+  t_shape[axis] = idx.shape[axis];
+  let t = type_t{dtype_t::f32, {t_shape[0], t_shape[1]}};
+  return res(p_dag->take_along_axis({id, axis, idx.id}, t));
+}
+
+mat_t mat_t::put_along_axis(int32_t axis, idx_mat_t idx) const {
+  REQUIRES(axis == 0 || axis == 1);
+  REQUIRES(idx.shape[1 - axis] == shape[1 - axis]);
+  // dst shape = same as idx shape (with f32 dtype)
+  let t = type_t{dtype_t::f32, {idx.shape[0], idx.shape[1]}};
+  return res(p_dag->put_along_axis({id, axis, idx.id}, t));
+}
+
 mat_t mat_t::res(node_id_t res_id) const {
   let t = (*p_dag).nodes[res_id].t;
   return {p_dag, res_id, {t.shape[0], t.shape[1]}, {t.stride[0], t.stride[1]}};
@@ -248,6 +265,11 @@ idx_t ops_t::idx() const {
 idx_vec_t ops_t::idx_vec(int32_t m) const {
   let id = p_dag->var({dtype_t::i32, {m}});
   return idx_vec_t{p_dag, id, m};
+}
+
+idx_mat_t ops_t::idx_mat(int32_t m, int32_t n) const {
+  let id = p_dag->var({dtype_t::i32, {m, n}});
+  return idx_mat_t{p_dag, id, {m, n}};
 }
 
 /**

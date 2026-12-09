@@ -107,19 +107,35 @@ typedef stack_variant_t<plus_t, neg_t, times_t, inv_t, view_t, matmul_t,
                         special_func_t>
     op_t;
 
-// selection over first dimension
+// slice gather
 struct gather_t {
-  node_id_t mat;
+  node_id_t src;
+  // int32_t axis; // only axis 0 supported for now
   node_id_t idx;
 };
 
-// inverse of gather_t
+// slice scatter (inverse of slice gather)
 struct scatter_t {
-  node_id_t mat;
+  node_id_t src;
+  // int32_t axis; // only axis 0 supported for now
   node_id_t idx;
 };
 
-typedef stack_variant_t<gather_t, scatter_t> idx_op_t;
+// per-element gather along an axis (same rank as src, numpy semantics)
+struct take_along_axis_t {
+  node_id_t src;
+  int32_t axis;
+  node_id_t idx;
+};
+
+// per-element scatter along an axis (inverse of take_along_axis)
+struct put_along_axis_t {
+  node_id_t src;
+  int32_t axis;
+  node_id_t idx;
+};
+
+typedef stack_variant_t<gather_t, scatter_t, take_along_axis_t, put_along_axis_t> idx_op_t;
 
 typedef stack_variant_t<const_t, var_t,
                         op_t,
@@ -153,6 +169,8 @@ struct dag_t {
   node_id_t special(special_func_t op, type_t t);
   node_id_t gather(gather_t, type_t t);
   node_id_t scatter(scatter_t, type_t t);
+  node_id_t take_along_axis(take_along_axis_t, type_t t);
+  node_id_t put_along_axis(put_along_axis_t, type_t t);
 
   node_id_t push(any_op_t const &op, type_t t);
   offset_t insert_var(type_t);

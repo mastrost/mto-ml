@@ -132,15 +132,27 @@ void scatter(fmat_t dst, fmat_t src, ivec_t idx);
 // row scatter-add: dst(idx(i), j) += src(i, j)
 void scatter_add(fmat_t dst, fmat_t src, ivec_t idx);
 
+// per-element gather along axis (idx has same rank as src)
+void take_along_axis(fmat_t dst, fmat_t src, int32_t axis, imat_t idx);
+void take_along_axis_add(fmat_t dst, fmat_t src, int32_t axis, imat_t idx);
+// per-element scatter along axis (inverse of take_along_axis)
+void put_along_axis(fmat_t dst, fmat_t src, int32_t axis, imat_t idx);
+void put_along_axis_add(fmat_t dst, fmat_t src, int32_t axis, imat_t idx);
+
 /**
- * c++ helpers
+ * helpers
  */
-typedef vector_t<vector_t<float>> vecvec_t;
+template <typename _t>
+using vecvec_t = vector_t<vector_t<_t>>;
 
-void set(fmat_t dst, vecvec_t const &m);
-vecvec_t to_vecvec(fmat_t a);
+typedef vecvec_t<float> fvecvec_t;
+typedef vecvec_t<int32_t> ivecvec_t;
 
-fmat_t create_fmat(vecvec_t const &data, vector_t<float> &out_buf);
+void set(fmat_t dst, fvecvec_t const &m);
+fvecvec_t to_vecvec(fmat_t a);
+
+template <typename _t>
+mat_view_t<_t> create_mat(vecvec_t<_t> const &data, vector_t<_t> &out_buf);
 
 void set(ivec_t dst, vector_t<int32_t> const &r);
 
